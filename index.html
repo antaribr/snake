@@ -67,6 +67,7 @@ button,input{font:inherit;color:inherit}
 .go{width:100%;border:0;border-radius:14px;cursor:pointer;background:var(--saffron);color:var(--ink);
   font-family:var(--display);font-size:26px;padding:8px 14px}
 .how{font-size:14px;margin:14px 0 0 !important}
+#private{color:var(--saffron) !important;font-size:14px;margin-bottom:6px !important}
 #lobbyOnline{font-weight:600;color:var(--chalk) !important}
 .invite{display:flex;gap:14px;align-items:center;margin:16px 0 0;padding-top:14px;border-top:1.5px solid var(--line)}
 .invite[hidden]{display:none}
@@ -100,6 +101,7 @@ button,input{font:inherit;color:inherit}
   <form class="card" id="joinForm">
     <h1>معركة <em>الحيّات</em></h1>
     <p>كول الحبوب لتكبر. إذا راسك خبط بحيّة تانية أو بحيط الساحة، بتخسر وبتصير أكل للباقيين.</p>
+    <p id="private" hidden>لعبة خاصة: بس يلّي معو كود الدعوة بيفوت عليها.</p>
     <p id="lobbyOnline">عم نشوف مين بالساحة…</p>
     <label for="name">اسمك</label>
     <input id="name" maxlength="14" autocomplete="off" placeholder="مثلاً: كريم">
@@ -108,10 +110,19 @@ button,input{font:inherit;color:inherit}
     <button class="go" type="submit">يلّا عالساحة</button>
     <div class="invite" id="invite" hidden>
       <span id="qrSmall" role="button" tabindex="0" aria-label="كبّر كود الدعوة"></span>
-      <p><b>ادعي رفقاتك</b>خلّيهن يمسحوا الكود بكاميرا التلفون ليفوتوا عالساحة.<span id="joinUrl"></span></p>
+      <p><b>ادعي رفقاتك</b>خلّيهن يمسحوا الكود بكاميرا التلفون، بيكتبوا اسمن وبيفوتوا.<span id="joinUrl"></span></p>
     </div>
     <p class="how">الكومبيوتر: حرّك الماوس، وكبّس أو Space للسرعة. التلفون: اسحب بإصبعك، وزر «سرعة» للركض. السرعة بتنقّص من طولك.</p>
   </form>
+</div>
+
+<div class="overlay" id="gate" hidden>
+  <div class="card">
+    <h1>معركة <em>الحيّات</em></h1>
+    <p>هيدي لعبة خاصة. لتفوت على لعبة رفقاتك، امسح كود الدعوة (QR) يلّي عندن بكاميرا التلفون.</p>
+    <p>بدّك تنظّم لعبة؟ اعمل وحدة جديدة وبيطلعلك كود دعوة بتشاركو مع اللاعبين.</p>
+    <button class="go" id="create" type="button">اعمل لعبة خاصة</button>
+  </div>
 </div>
 
 <button class="chip" id="qrBtn" type="button" hidden>كود الدعوة QR</button>
@@ -142,6 +153,10 @@ const ARENA_SERVER = ARENA_SERVER_URL ||
   (/^https?:$/.test(location.protocol) && !window.claude && document.querySelector('meta[name="arena-same-origin"]')
     ? location.origin.replace(/^http/, 'ws') : '');
 let online = false;
+// Private games: the invite link carries a secret code (?g=CODE). Only pages with the same code meet.
+const CODE_RE = /^[A-Za-z0-9]{6,24}$/;
+let gameCode = new URLSearchParams(location.search).get('g') || '';
+if (!CODE_RE.test(gameCode)) gameCode = '';
 const cv = $('cv'), ctx = cv.getContext('2d');
 const TAU = Math.PI * 2;
 const R = 1700;                 // arena radius
@@ -413,8 +428,21 @@ function wsRoom(url){
     }
   };
 }
+function openGame(){
+  room = wsRoom(ARENA_SERVER.replace(/\/$/, '') + '/?room=' + gameCode);
+  $('gate').hidden = true; $('lobby').hidden = false;
+  $('private').hidden = false;
+  buildInvite();
+}
+function newGame(){
+  const abc = 'abcdefghjkmnpqrstuvwxyz23456789', buf = new Uint8Array(10);
+  crypto.getRandomValues(buf);
+  gameCode = [...buf].map(b => abc[b % abc.length]).join('');
+  try { history.replaceState(null, '', location.pathname + '?g=' + gameCode); } catch (e) {}
+  openGame();
+}
 (async () => {
-  if (ARENA_SERVER){ room = wsRoom(ARENA_SERVER); return; }
+  if (ARENA_SERVER){ if (gameCode) openGame(); else { $('lobby').hidden = true; $('gate').hidden = false; } return; }
   let r = null;
   try { r = await window.claude?.use?.('room'); } catch (e) {}
   room = r || devRoom();
@@ -655,12 +683,10 @@ $('joinForm').addEventListener('submit', e => {
 });
 $('again').addEventListener('click', spawn);
 
-/* ---------- invite by QR (only where the page has its own public address) ---------- */
-(() => {
-  let top = false;
-  try { top = window.top === window; } catch (e) {}
-  if (!top || !/^https?:$/.test(location.protocol) || typeof qrcode !== 'function') return;
-  const url = location.origin + location.pathname;
+/* ---------- invite by QR: the link with this game's secret code ---------- */
+function buildInvite(){
+  if (!gameCode || typeof qrcode !== 'function') return;
+  const url = location.origin + location.pathname + '?g=' + gameCode;
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
   const n = qr.getModuleCount();
   let d = '';
@@ -674,15 +700,18 @@ $('again').addEventListener('click', spawn);
     s.appendChild(p);
     return s;
   };
-  $('qrSmall').appendChild(svg()); $('qrLarge').appendChild(svg());
+  $('qrSmall').replaceChildren(svg()); $('qrLarge').replaceChildren(svg());
   $('joinUrl').textContent = $('joinUrl2').textContent = url.replace(/^https?:\/\//, '');
   $('invite').hidden = false; $('qrBtn').hidden = false;
+}
+{
   const open = () => { $('qrBig').hidden = false; };
   $('qrSmall').addEventListener('click', open);
   $('qrSmall').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(); } });
   $('qrBtn').addEventListener('click', open);
   $('qrClose').addEventListener('click', () => { $('qrBig').hidden = true; });
-})();
+  $('create').addEventListener('click', newGame);
+}
 requestAnimationFrame(frame);
 </script>
 </body>
