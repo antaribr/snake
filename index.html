@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>معركة الحيّات</title>
+<meta name="claude:search" content="معركة الحيّات: لعبة حيّات جماعية أونلاين (multiplayer snake arena) لحد 16 لاعب وأكتر، كل واحد من جهازو. بتحرّك حيّتك بالماوس أو بالإصبع، بتاكل الحبوب لتكبر، وإذا راسك خبط بحيّة تانية بتخسر. ساحة دائرية غامقة، حيّات ملوّنة مخطّطة، ترتيب اللاعبين وخريطة صغيرة.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+Bhaijaan+2:wght@400;600;800&family=Lalezar&display=swap" rel="stylesheet">
+<script src="qrcode.js"></script>
+<style>
+/* Layout idea: full-screen night arena on canvas; thin HUD chips float at the edges; one saffron button. */
+:root{
+  color-scheme: dark;
+  --night:#0b1d2a;
+  --panel:rgba(13,36,50,.88);
+  --line:#28566b;
+  --chalk:#f7f0dc;
+  --dim:#9fbccb;
+  --saffron:#ffc21a;
+  --coral:#ff6b57;
+  --ink:#10222c;
+  --display:"Lalezar","Baloo Bhaijaan 2",Tahoma,sans-serif;
+  --body:"Baloo Bhaijaan 2",Tahoma,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--night);color:var(--chalk);font-family:var(--body);font-size:16px;line-height:1.4;
+  -webkit-user-select:none;user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:3px solid var(--saffron);outline-offset:2px}
+
+.chip{position:fixed;background:var(--panel);border:1.5px solid var(--line);border-radius:14px;padding:8px 12px;pointer-events:none}
+#score{top:12px;right:12px;display:flex;gap:14px;align-items:baseline}
+#score b{font-family:var(--display);font-weight:400;font-size:26px;color:var(--saffron);font-variant-numeric:tabular-nums}
+#score span{color:var(--dim);font-size:14px}
+#online{bottom:12px;right:12px;font-size:14px;color:var(--dim)}
+#board{top:12px;left:12px;width:190px;padding:8px 10px}
+#board h2{font-family:var(--display);font-weight:400;font-size:17px;margin:0 0 4px;color:var(--dim)}
+#board ol{list-style:none;margin:0;padding:0;display:grid;gap:1px}
+#board li{display:flex;gap:6px;align-items:center;font-size:14px}
+#board li i{flex:none;width:10px;height:10px;border-radius:50%}
+#board li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#board li b{font-variant-numeric:tabular-nums;font-weight:600;color:var(--dim)}
+#board li.me span{color:var(--saffron);font-weight:800}
+#toast{top:74px;left:50%;transform:translateX(-50%);font-family:var(--display);font-size:22px;color:var(--saffron);
+  opacity:0;transition:opacity .25s;white-space:nowrap}
+#toast.on{opacity:1}
+#boost{position:fixed;bottom:22px;left:22px;width:86px;height:86px;border-radius:50%;border:3px solid var(--saffron);
+  background:rgba(255,194,26,.18);font-family:var(--display);font-size:20px;color:var(--saffron);display:none;touch-action:none}
+#boost.down{background:rgba(255,194,26,.5)}
+@media (pointer:coarse){#boost{display:block}}
+
+.overlay{z-index:5;position:fixed;inset:0;display:grid;place-items:center;padding:16px;background:rgba(6,18,26,.55)}
+.overlay[hidden]{display:none}
+.card{width:min(430px,100%);max-height:100%;overflow:auto;background:var(--panel);border:2px solid var(--line);border-radius:22px;padding:22px;
+  box-shadow:0 30px 80px rgba(0,0,0,.55);-webkit-user-select:text;user-select:text}
+.card h1{font-family:var(--display);font-weight:400;font-size:46px;line-height:1;margin:0 0 8px;text-wrap:balance}
+.card h1 em{font-style:normal;color:var(--saffron)}
+.card p{margin:0 0 14px;color:var(--dim)}
+.card label{display:block;font-weight:600;margin-bottom:6px}
+#name{width:100%;background:rgba(0,0,0,.3);border:2px solid var(--line);border-radius:12px;padding:9px 12px;font-size:18px;margin-bottom:14px}
+.swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:8px;margin-bottom:16px}
+.swatches button{aspect-ratio:1;border-radius:50%;border:3px solid transparent;cursor:pointer;padding:0}
+.swatches button[aria-pressed="true"]{border-color:var(--chalk);transform:scale(1.12)}
+.go{width:100%;border:0;border-radius:14px;cursor:pointer;background:var(--saffron);color:var(--ink);
+  font-family:var(--display);font-size:26px;padding:8px 14px}
+.how{font-size:14px;margin:14px 0 0 !important}
+#lobbyOnline{font-weight:600;color:var(--chalk) !important}
+.invite{display:flex;gap:14px;align-items:center;margin:16px 0 0;padding-top:14px;border-top:1.5px solid var(--line)}
+.invite[hidden]{display:none}
+.invite svg{flex:none;width:104px;height:104px;background:#fff;border-radius:10px;padding:6px;cursor:zoom-in}
+.invite p{margin:0;font-size:14px}
+.invite b{display:block;color:var(--chalk);font-size:16px}
+.invite span{direction:ltr;display:block;overflow-wrap:anywhere;font-size:13px}
+#qrBtn{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);pointer-events:auto;cursor:pointer;font-size:14px;color:var(--chalk)}
+#qrBtn[hidden]{display:none}
+#qrBig .card{text-align:center}
+#qrBig svg{width:min(70vmin,340px);height:min(70vmin,340px);background:#fff;border-radius:16px;padding:12px}
+#qrBig span{direction:ltr;display:block;overflow-wrap:anywhere;color:var(--dim);margin:8px 0 14px}
+#deadScore{font-family:var(--display);font-size:54px;color:var(--saffron);line-height:1;margin:0 0 10px}
+@media (max-width:560px){
+  #board{width:150px}
+  #board li:nth-child(n+6){display:none}
+  .card h1{font-size:38px}
+}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div class="chip" id="score"><div><b id="sc">0</b> <span>نقطة</span></div><div><b id="kl">0</b> <span>أكلت</span></div></div>
+<div class="chip" id="board"><h2>الترتيب</h2><ol id="lb"></ol></div>
+<div class="chip" id="online">عم نتّصل بالساحة…</div>
+<div class="chip" id="toast"></div>
+<button id="boost" type="button" aria-label="سرعة">سرعة</button>
+
+<div class="overlay" id="lobby">
+  <form class="card" id="joinForm">
+    <h1>معركة <em>الحيّات</em></h1>
+    <p>كول الحبوب لتكبر. إذا راسك خبط بحيّة تانية أو بحيط الساحة، بتخسر وبتصير أكل للباقيين.</p>
+    <p id="lobbyOnline">عم نشوف مين بالساحة…</p>
+    <label for="name">اسمك</label>
+    <input id="name" maxlength="14" autocomplete="off" placeholder="مثلاً: كريم">
+    <label id="colLabel">لون حيّتك</label>
+    <div class="swatches" id="swatches" role="group" aria-labelledby="colLabel"></div>
+    <button class="go" type="submit">يلّا عالساحة</button>
+    <div class="invite" id="invite" hidden>
+      <span id="qrSmall" role="button" tabindex="0" aria-label="كبّر كود الدعوة"></span>
+      <p><b>ادعي رفقاتك</b>خلّيهن يمسحوا الكود بكاميرا التلفون ليفوتوا عالساحة.<span id="joinUrl"></span></p>
+    </div>
+    <p class="how">الكومبيوتر: حرّك الماوس، وكبّس أو Space للسرعة. التلفون: اسحب بإصبعك، وزر «سرعة» للركض. السرعة بتنقّص من طولك.</p>
+  </form>
+</div>
+
+<button class="chip" id="qrBtn" type="button" hidden>كود الدعوة QR</button>
+<div class="overlay" id="qrBig" hidden>
+  <div class="card">
+    <h1>امسح و<em>فوت</em></h1>
+    <div id="qrLarge"></div>
+    <span id="joinUrl2"></span>
+    <button class="go" id="qrClose" type="button">سكّر</button>
+  </div>
+</div>
+
+<div class="overlay" id="dead" hidden>
+  <div class="card">
+    <h1 id="deadTitle">خسرت!</h1>
+    <p id="deadWhy"></p>
+    <p id="deadScore">0</p>
+    <button class="go" id="again" type="button">العب كمان مرّة</button>
+  </div>
+</div>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+// Address of the relay (wss://…). Empty = the server that served this page, when there is one.
+const ARENA_SERVER_URL = '';
+const ARENA_SERVER = ARENA_SERVER_URL ||
+  (/^https?:$/.test(location.protocol) && !window.claude && document.querySelector('meta[name="arena-same-origin"]')
+    ? location.origin.replace(/^http/, 'ws') : '');
+let online = false;
+const cv = $('cv'), ctx = cv.getContext('2d');
+const TAU = Math.PI * 2;
+const R = 1700;                 // arena radius
+const STEP = 5;                 // spacing of stored body points
+const SPEED = 150, BOOST = 270, TURN = 3.8;
+const NPEL = 260, EPOCH = 45000;
+const COLORS = [
+  ['#e63946','#ffb3b8'],['#f4a261','#ffe0bf'],['#ffd23f','#fff3b8'],['#8ac926','#dcf5a6'],
+  ['#2a9d8f','#a5e6dc'],['#1e90ff','#b5dbff'],['#8f5fd6','#d9c5fa'],['#ff70a6','#ffd0e1'],
+  ['#c97b3c','#f2cfa9'],['#f1f1f1','#b9c4cc'],['#5d6d7e','#c3ced8'],['#00c2d1','#b0f1f6'],
+  ['#d633b8','#f7b8ea'],['#3fa34d','#b9e8bf'],['#ff8c1a','#ffd8ab'],['#6c63ff','#cfccff']
+];
+const PCOL = ['#ffd23f','#ff70a6','#7ddc6f','#5fd0ff','#ff8c1a','#c9a0ff'];
+const BOT_NAMES = ['أبو سمرا','زعتر','فلفل','نعنوع','عنتر','شطّور'];
+
+/* ---------- helpers ---------- */
+const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+const AI = {}; for (let i = 0; i < 64; i++) AI[A[i]] = i;
+const q = v => { v = Math.max(0, Math.min(4095, Math.round(v + 2048))); return A[v >> 6] + A[v & 63]; };
+function enc(pts){ let s = ''; for (const p of pts) s += q(p[0]) + q(p[1]); return s; }
+function dec(s){
+  const out = [];
+  if (typeof s !== 'string') return out;
+  const n = Math.min(s.length, 4 * 170) & ~3;
+  for (let i = 0; i < n; i += 4){
+    const a = AI[s[i]], b = AI[s[i+1]], c = AI[s[i+2]], d = AI[s[i+3]];
+    if (a === undefined || b === undefined || c === undefined || d === undefined) break;
+    out.push([(a << 6 | b) - 2048, (c << 6 | d) - 2048]);
+  }
+  return out;
+}
+function hash(n){
+  n = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b); n ^= n >>> 13;
+  n = Math.imul(n, 0xc2b2ae35); n ^= n >>> 16;
+  return (n >>> 0) / 4294967296;
+}
+const radOf = score => 9 + Math.min(10, Math.sqrt(score) * 0.45);
+const lenOf = score => Math.min(1700, 150 + score * 6);
+const angDiff = (a, b) => { let d = (a - b) % TAU; if (d > Math.PI) d -= TAU; if (d < -Math.PI) d += TAU; return d; };
+
+/* ---------- state ---------- */
+let W = 0, H = 0, DPR = 1;
+let me = null, bots = [], kills = 0;
+let myName = '', myC = Math.floor(Math.random() * 16);
+let myEaten = [], myX = [], myDrop = null, myKill = null, myPeer = 'me';
+let room = null;
+const remotes = new Map();
+const drops = new Map();
+let dropSeq = 0;
+const pellets = [];
+const cam = {x: 0, y: 0, z: 1};
+const input = {ang: 0, boost: false, key: 0, joy: null, has: false};
+let inLobby = true;
+
+for (let s = 0; s < NPEL; s++) pellets.push({ep: -1, x: 0, y: 0, hid: false, c: PCOL[s % PCOL.length]});
+function refreshPellets(){
+  const now = Date.now();
+  for (let s = 0; s < NPEL; s++){
+    const ep = Math.floor((now + s * 151) / EPOCH), p = pellets[s];
+    if (ep !== p.ep){
+      const d = (R - 60) * Math.sqrt(hash(s * 7919 + ep * 104729)), th = TAU * hash(s * 7919 + ep * 104729 + 1);
+      p.ep = ep; p.x = Math.cos(th) * d; p.y = Math.sin(th) * d; p.hid = false;
+    }
+  }
+}
+refreshPellets();
+setInterval(refreshPellets, 1000);
+
+/* ---------- local snakes (me + practice bots) ---------- */
+function mkSnake(name, c, isBot){
+  const th = Math.random() * TAU, d = Math.random() * R * 0.7;
+  const ang = Math.random() * TAU;
+  return {x: Math.cos(th) * d, y: Math.sin(th) * d, ang, want: ang, pts: [], score: 0, alive: true,
+    ghostUntil: performance.now() + 3000, name, c, isBot, boost: false, acc: 0, wander: 0};
+}
+function stepSnake(s, dt){
+  const d = angDiff(s.want, s.ang), mt = TURN * dt;
+  s.ang += Math.max(-mt, Math.min(mt, d));
+  const fast = s.boost && s.score >= 1;
+  if (fast){ s.acc += dt; if (s.acc >= 0.3){ s.acc = 0; s.score--; } }
+  const v = (fast ? BOOST : SPEED) * dt;
+  s.x += Math.cos(s.ang) * v; s.y += Math.sin(s.ang) * v;
+  if (!s.pts.length) s.pts.push([s.x, s.y]);
+  for (;;){
+    const l = s.pts[s.pts.length - 1], dx = s.x - l[0], dy = s.y - l[1], dd = Math.hypot(dx, dy);
+    if (dd < STEP) break;
+    s.pts.push([l[0] + dx / dd * STEP, l[1] + dy / dd * STEP]);
+  }
+  const maxN = Math.floor(lenOf(s.score) / STEP);
+  while (s.pts.length > maxN) s.pts.shift();
+}
+function headFirst(s, step){
+  const out = [[s.x, s.y]];
+  for (let i = s.pts.length - 1; i >= 0; i -= step) out.push(s.pts[i]);
+  return out;
+}
+function eat(s){
+  const r = radOf(s.score) + 12, rr = r * r;
+  for (let i = 0; i < NPEL; i++){
+    const p = pellets[i];
+    if (p.hid) continue;
+    const dx = p.x - s.x, dy = p.y - s.y;
+    if (dx * dx + dy * dy < rr){
+      p.hid = true; s.score++;
+      if (s === me){ myEaten.push(i + (p.ep % 1000) * 1000); if (myEaten.length > 30) myEaten.shift(); }
+    }
+  }
+  for (const [id, d] of drops){
+    const dx = d.x - s.x, dy = d.y - s.y;
+    if (dx * dx + dy * dy < rr){
+      drops.delete(id); s.score += d.val;
+      if (s === me && d.shared){ myX.push(id); if (myX.length > 30) myX.shift(); }
+    }
+  }
+}
+function addDrops(pts, prefix, shared){
+  const exp = performance.now() + 25000;
+  pts.forEach((p, i) => drops.set(prefix + ':' + i, {x: p[0], y: p[1], val: 3, exp, shared, c: PCOL[i % PCOL.length]}));
+}
+function kill(s, by){
+  s.alive = false;
+  const pts = [];
+  for (let i = s.pts.length - 1; i >= 0 && pts.length < 40; i -= 8) pts.push(s.pts[i]);
+  if (s === me){
+    const t = Date.now();
+    myDrop = {t, p: enc(pts)};
+    addDrops(pts, myPeer + ':' + t, true);
+    if (by && by.peer) myKill = {p: by.peer, t};
+    $('deadWhy').textContent = by ? 'خبطت بـ ' + by.name + '.' : 'خبطت بحيط الساحة.';
+    $('deadScore').textContent = s.score;
+    $('dead').hidden = false;
+    input.boost = false;
+    sendPresence();
+  } else {
+    addDrops(pts, 'L' + (dropSeq++), false);
+    s.respawnAt = performance.now() + 3000;
+    if (by && by.s === me){ kills++; toast('أكلت ' + s.name + '!'); }
+  }
+}
+function botThink(s, bodies){
+  const dist = Math.hypot(s.x, s.y);
+  let want;
+  if (dist > R - 260) want = Math.atan2(-s.y, -s.x);
+  else {
+    let best = 250000, bx = 0, by = 0, found = false;
+    const scan = (x, y) => { const dx = x - s.x, dy = y - s.y, d = dx * dx + dy * dy; if (d < best){ best = d; bx = x; by = y; found = true; } };
+    for (const p of pellets) if (!p.hid) scan(p.x, p.y);
+    for (const d of drops.values()) scan(d.x, d.y);
+    if (found) want = Math.atan2(by - s.y, bx - s.x);
+    else { s.wander += (Math.random() - .5) * .3; want = s.ang + s.wander * .1; }
+  }
+  // look ahead and swerve
+  const px = s.x + Math.cos(s.ang) * 75, py = s.y + Math.sin(s.ang) * 75;
+  outer: for (const b of bodies){
+    if (b.s === s) continue;
+    const lim = (b.r + 26) ** 2;
+    for (let i = 0; i < b.pts.length; i += 2){
+      const dx = b.pts[i][0] - px, dy = b.pts[i][1] - py;
+      if (dx * dx + dy * dy < lim){ want = s.ang + 2.4; break outer; }
+    }
+  }
+  s.want = want;
+  s.boost = false;
+}
+
+/* ---------- multiplayer over the page's room ---------- */
+function syncPeers(){
+  let list = [];
+  try { list = room ? room.peers() : []; } catch (e) {}
+  const seen = new Set();
+  for (const p of list){
+    if (p.sameTab){ myPeer = p.peer; continue; }
+    if (p.kind !== 'viewer') continue;
+    const pr = p.presence;
+    if (!pr || pr.v !== 1) continue;
+    seen.add(p.peer);
+    let r = remotes.get(p.peer);
+    if (!r){ r = {peer: p.peer, first: true, dT: 0, kT: 0, pts: []}; remotes.set(p.peer, r); }
+    if (r.ref === pr) continue;
+    r.ref = pr; r.recv = performance.now();
+    r.name = (typeof pr.n === 'string' ? pr.n : '').slice(0, 14) || 'لاعب';
+    r.c = Math.abs(pr.c | 0) % 16;
+    r.alive = !!pr.a; r.ghost = !!pr.g; r.boost = !!pr.b;
+    r.score = Math.max(0, Math.min(99999, pr.s | 0));
+    r.ang = +pr.h || 0;
+    r.pts = dec(pr.p);
+    if (Array.isArray(pr.e)) for (const v of pr.e.slice(-30)){
+      if (!Number.isInteger(v) || v < 0) continue;
+      const pel = pellets[v % 1000];
+      if (pel && pel.ep % 1000 === Math.floor(v / 1000)) pel.hid = true;
+    }
+    if (Array.isArray(pr.x)) for (const id of pr.x.slice(-30)) if (typeof id === 'string') drops.delete(id);
+    const d = pr.d;
+    if (d && typeof d.t === 'number' && d.t !== r.dT){
+      if (!r.first) addDrops(dec(d.p).slice(0, 40), p.peer + ':' + d.t, true);
+      r.dT = d.t;
+    }
+    const k = pr.k;
+    if (k && typeof k.t === 'number' && k.t !== r.kT){
+      if (!r.first && k.p === myPeer && me && me.alive){ kills++; toast('أكلت ' + r.name + '!'); }
+      r.kT = k.t;
+    }
+    r.first = false;
+  }
+  for (const key of remotes.keys()) if (!seen.has(key)) remotes.delete(key);
+}
+function sendPresence(){
+  if (!room) return;
+  let p = '';
+  if (me && me.alive){
+    const n = me.pts.length + 1;
+    p = enc(headFirst(me, Math.max(1, Math.ceil(n / 110))));
+  }
+  const now = performance.now();
+  room.presence({
+    v: 1, n: myName, c: myC, a: me && me.alive ? 1 : 0, g: me && now < me.ghostUntil ? 1 : 0,
+    s: me ? me.score : 0, h: me ? Math.round(me.ang * 100) / 100 : 0, b: me && me.boost && me.score >= 1 ? 1 : 0,
+    p, e: myEaten, x: myX, d: myDrop, k: myKill
+  }).catch(() => {});
+}
+setInterval(sendPresence, 66);
+
+// Local stand-in so two tabs of the file can play each other while developing.
+function devRoom(){
+  if (location.protocol !== 'file:' || !('BroadcastChannel' in self)) return null;
+  const id = Math.random().toString(36).slice(2), bc = new BroadcastChannel('snake-arena-dev');
+  const others = new Map();
+  let mine = {}, snap = Object.freeze([]);
+  const rebuild = () => { snap = Object.freeze([{peer: id, sameTab: true, isMe: true, kind: 'viewer', presence: mine}, ...others.values()]); };
+  bc.onmessage = ev => {
+    const m = ev.data;
+    if (m.bye) others.delete(m.id);
+    else { if (m.hello) bc.postMessage({id, pr: mine}); if (m.pr) others.set(m.id, {peer: m.id, sameTab: false, isMe: false, kind: 'viewer', presence: m.pr}); }
+    rebuild();
+  };
+  addEventListener('pagehide', () => bc.postMessage({id, bye: 1}));
+  bc.postMessage({id, hello: 1});
+  rebuild();
+  return {peers: () => snap, presence: async patch => { mine = Object.freeze({...mine, ...patch}); rebuild(); bc.postMessage({id, pr: mine}); }};
+}
+// Relay connection used on the public site: same {peers, presence} shape as above.
+function wsRoom(url){
+  const others = new Map();
+  let id = null, ws = null, mine = {}, snap = Object.freeze([]), dirty = false, wait = 500;
+  const rebuild = () => {
+    snap = Object.freeze([{peer: id || 'me', sameTab: true, isMe: true, kind: 'viewer', presence: mine}, ...others.values()]);
+  };
+  const peerOf = (pid, pr) => ({peer: pid, sameTab: false, isMe: false, kind: 'viewer', presence: pr});
+  function connect(){
+    ws = new WebSocket(url);
+    ws.onopen = () => { wait = 500; online = true; dirty = true; };
+    ws.onmessage = ev => {
+      let m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+      if (m.t === 'hi'){ id = m.id; others.clear(); for (const k in m.peers) others.set(k, peerOf(k, m.peers[k])); }
+      else if (m.t === 'p') others.set(m.id, peerOf(m.id, m.pr));
+      else if (m.t === 'bye') others.delete(m.id);
+      rebuild();
+    };
+    ws.onclose = () => { online = false; others.clear(); rebuild(); setTimeout(connect, wait); wait = Math.min(5000, wait * 1.6); };
+    ws.onerror = () => {};
+  }
+  connect();
+  rebuild();
+  return {
+    peers: () => snap,
+    presence: async patch => {
+      mine = {...mine, ...patch}; rebuild();
+      if (ws && ws.readyState === 1 && ws.bufferedAmount < 65536) ws.send(JSON.stringify(mine));
+    }
+  };
+}
+(async () => {
+  if (ARENA_SERVER){ room = wsRoom(ARENA_SERVER); return; }
+  let r = null;
+  try { r = await window.claude?.use?.('room'); } catch (e) {}
+  room = r || devRoom();
+  online = !!room;
+  if (!room) $('online').textContent = 'تمرين ضد الكومبيوتر';
+})();
+
+/* ---------- frame ---------- */
+function bodiesNow(now){
+  const out = [];
+  for (const s of [me, ...bots]){
+    if (!s || !s.alive) continue;
+    out.push({s, pts: headFirst(s, 2), r: radOf(s.score), ghost: now < s.ghostUntil, name: s.name, c: s.c, ang: s.ang, score: s.score, isMe: s === me});
+  }
+  for (const r of remotes.values()){
+    if (!r.alive || !r.pts.length) continue;
+    const dt = Math.min(.2, (now - r.recv) / 1000), v = (r.boost ? BOOST : SPEED) * dt;
+    const h = [r.pts[0][0] + Math.cos(r.ang) * v, r.pts[0][1] + Math.sin(r.ang) * v];
+    out.push({peer: r.peer, pts: [h, ...r.pts], r: radOf(r.score), ghost: r.ghost, name: r.name, c: r.c, ang: r.ang, score: r.score});
+  }
+  return out;
+}
+function collide(s, bodies, now){
+  if (now < s.ghostUntil) return;
+  const sr = radOf(s.score);
+  if (Math.hypot(s.x, s.y) > R - sr){ kill(s, null); return; }
+  for (const b of bodies){
+    if (b.s === s || b.ghost) continue;
+    const lim = (b.r + 4) ** 2;
+    for (const p of b.pts){
+      const dx = p[0] - s.x, dy = p[1] - s.y;
+      if (dx * dx + dy * dy < lim){ kill(s, b); return; }
+    }
+  }
+}
+let last = performance.now(), uiT = 0;
+function frame(now){
+  const dt = Math.min(.05, (now - last) / 1000);
+  last = now;
+  syncPeers();
+
+  // practice bots only while no other person is here
+  if (remotes.size === 0){
+    while (bots.length < 6) bots.push(mkSnake(BOT_NAMES[bots.length], (bots.length * 3 + 1) % 16, true));
+  } else if (bots.length) bots = [];
+
+  if (me && me.alive){
+    if (input.key) me.want = me.ang + input.key * 1.2;
+    else if (input.has) me.want = input.ang;
+    me.boost = input.boost;
+    stepSnake(me, dt);
+    eat(me);
+  }
+  let bodies = bodiesNow(now);
+  for (const b of bots){
+    if (!b.alive){ if (now > b.respawnAt) Object.assign(b, mkSnake(b.name, b.c, true)); continue; }
+    botThink(b, bodies);
+    stepSnake(b, dt);
+    eat(b);
+  }
+  bodies = bodiesNow(now);
+  if (me && me.alive) collide(me, bodies, now);
+  for (const b of bots) if (b.alive) collide(b, bodies, now);
+  for (const [id, d] of drops) if (now > d.exp) drops.delete(id);
+
+  // camera
+  const follow = me && me.alive ? me : (!me && bots[0] && bots[0].alive ? bots[0] : null);
+  if (follow){ const k = me && me.alive ? 1 : Math.min(1, dt * 3); cam.x += (follow.x - cam.x) * k; cam.y += (follow.y - cam.y) * k; }
+  const zt = Math.max(.5, Math.min(1.25, Math.min(W, H) / 620)) * (1 - Math.min(.3, (me ? me.score : 0) / 600));
+  cam.z += (zt - cam.z) * Math.min(1, dt * 3);
+
+  draw(bodies.filter(b => b.s ? b.s.alive : true), now);
+  if (now - uiT > 400){ uiT = now; updateUI(bodies); }
+  requestAnimationFrame(frame);
+}
+
+function draw(bodies, now){
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#06131c';
+  ctx.fillRect(0, 0, W, H);
+  ctx.translate(W / 2, H / 2); ctx.scale(cam.z, cam.z); ctx.translate(-cam.x, -cam.y);
+  const hw = W / 2 / cam.z, hh = H / 2 / cam.z, L = cam.x - hw, T = cam.y - hh, Rt = cam.x + hw, B = cam.y + hh;
+
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU);
+  ctx.fillStyle = '#0b1d2a'; ctx.fill();
+  ctx.save(); ctx.clip();
+  ctx.fillStyle = '#1b3a4d';
+  for (let gx = Math.floor(L / 70) * 70; gx < Rt; gx += 70)
+    for (let gy = Math.floor(T / 70) * 70; gy < B; gy += 70) ctx.fillRect(gx - 2, gy - 2, 4, 4);
+  ctx.restore();
+  ctx.lineWidth = 10; ctx.strokeStyle = '#ff6b57'; ctx.stroke();
+  ctx.lineWidth = 30; ctx.strokeStyle = 'rgba(255,107,87,.18)'; ctx.stroke();
+
+  const dot = (x, y, r, c) => {
+    if (x < L - 20 || x > Rt + 20 || y < T - 20 || y > B + 20) return;
+    ctx.globalAlpha = .22; ctx.fillStyle = c; ctx.beginPath(); ctx.arc(x, y, r * 2, 0, TAU); ctx.fill();
+    ctx.globalAlpha = 1; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+  };
+  for (const p of pellets) if (!p.hid) dot(p.x, p.y, 5, p.c);
+  const pulse = 8 + Math.sin(now / 200) * 1.5;
+  for (const d of drops.values()) dot(d.x, d.y, pulse, d.c);
+
+  bodies.sort((a, b) => (a.isMe ? 1 : 0) - (b.isMe ? 1 : 0));
+  ctx.lineCap = ctx.lineJoin = 'round';
+  for (const b of bodies){
+    const pts = b.pts;
+    let vis = false;
+    for (let i = 0; i < pts.length; i += 6) if (pts[i][0] > L - 40 && pts[i][0] < Rt + 40 && pts[i][1] > T - 40 && pts[i][1] < B + 40){ vis = true; break; }
+    if (!vis) continue;
+    const [col, light] = COLORS[b.c];
+    ctx.globalAlpha = b.ghost ? .45 : 1;
+    ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.setLineDash([]);
+    ctx.lineWidth = b.r * 2 + 5; ctx.strokeStyle = 'rgba(0,0,0,.45)'; ctx.stroke();
+    ctx.lineWidth = b.r * 2; ctx.strokeStyle = col; ctx.stroke();
+    ctx.setLineDash([b.r * .8, b.r * 2.6]); ctx.lineWidth = b.r * 1.1; ctx.strokeStyle = light; ctx.stroke();
+    ctx.setLineDash([]);
+    const hx = pts[0][0], hy = pts[0][1], a = b.ang;
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(hx, hy, b.r * 1.18, 0, TAU); ctx.fill();
+    for (const s of [-1, 1]){
+      const ex = hx + Math.cos(a + s * .75) * b.r * .72, ey = hy + Math.sin(a + s * .75) * b.r * .72;
+      ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(ex, ey, b.r * .42, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(ex + Math.cos(a) * b.r * .14, ey + Math.sin(a) * b.r * .14, b.r * .2, 0, TAU); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.font = '600 ' + Math.round(15 / Math.min(1, cam.z)) + 'px "Baloo Bhaijaan 2",Tahoma,sans-serif';
+    ctx.textAlign = 'center'; ctx.fillStyle = b.isMe ? '#ffc21a' : '#f7f0dc';
+    ctx.fillText(b.name, hx, hy - b.r - 12);
+  }
+
+  // minimap + joystick in screen space
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const mr = 46, mx = W - mr - 14, my = H - mr - 54;
+  ctx.fillStyle = 'rgba(13,36,50,.8)'; ctx.strokeStyle = '#28566b'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(mx, my, mr, 0, TAU); ctx.fill(); ctx.stroke();
+  for (const b of bodies){
+    ctx.fillStyle = b.isMe ? '#ffc21a' : COLORS[b.c][0];
+    ctx.beginPath(); ctx.arc(mx + b.pts[0][0] / R * mr, my + b.pts[0][1] / R * mr, b.isMe ? 4 : 2.6, 0, TAU); ctx.fill();
+  }
+  if (input.joy){
+    ctx.strokeStyle = 'rgba(247,240,220,.35)'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(input.joy.x, input.joy.y, 44, 0, TAU); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,194,26,.7)';
+    ctx.beginPath(); ctx.arc(input.joy.x + Math.cos(input.ang) * 30, input.joy.y + Math.sin(input.ang) * 30, 16, 0, TAU); ctx.fill();
+  }
+}
+
+function updateUI(bodies){
+  $('sc').textContent = me ? me.score : 0;
+  $('kl').textContent = kills;
+  const rows = bodies.slice().sort((a, b) => b.score - a.score).slice(0, 8);
+  const lb = $('lb');
+  lb.textContent = '';
+  for (const b of rows){
+    const li = document.createElement('li');
+    if (b.isMe) li.className = 'me';
+    const i = document.createElement('i'); i.style.background = COLORS[b.c][0];
+    const s = document.createElement('span'); s.textContent = b.name;
+    const n = document.createElement('b'); n.textContent = b.score;
+    li.append(i, s, n); lb.appendChild(li);
+  }
+  const n = remotes.size;
+  const txt = n ? (n + 1) + ' لاعبين بالساحة هلّق' : 'لحالك هلّق. عم تتمرّن ضد حيّات الكومبيوتر لحد ما يفوتوا رفقاتك.';
+  const up = room && online;
+  $('lobbyOnline').textContent = up ? txt : 'عم نتّصل بالساحة… فيك تبلّش تتمرّن هلّق.';
+  if (room) $('online').textContent = !up ? 'عم نتّصل بالساحة…' : n ? (n + 1) + ' بالساحة' : 'لحالك بالساحة (تمرين)';
+}
+let toastT = 0;
+function toast(t){ const e = $('toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove('on'), 1800); }
+
+/* ---------- input ---------- */
+function resize(){
+  DPR = Math.min(2, devicePixelRatio || 1);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+}
+addEventListener('resize', resize); resize();
+cv.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'mouse'){ input.boost = true; return; }
+  input.joy = {x: e.clientX, y: e.clientY, id: e.pointerId};
+  try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+});
+cv.addEventListener('pointermove', e => {
+  if (e.pointerType === 'mouse'){ input.ang = Math.atan2(e.clientY - H / 2, e.clientX - W / 2); input.has = true; return; }
+  const j = input.joy;
+  if (j && j.id === e.pointerId){
+    const dx = e.clientX - j.x, dy = e.clientY - j.y;
+    if (dx * dx + dy * dy > 64){ input.ang = Math.atan2(dy, dx); input.has = true; }
+  }
+});
+const up = e => { if (e.pointerType === 'mouse') input.boost = false; else if (input.joy && input.joy.id === e.pointerId) input.joy = null; };
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('contextmenu', e => e.preventDefault());
+const bb = $('boost');
+bb.addEventListener('pointerdown', e => { e.preventDefault(); input.boost = true; bb.classList.add('down'); });
+for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) bb.addEventListener(ev, () => { input.boost = false; bb.classList.remove('down'); });
+addEventListener('keydown', e => {
+  if (inLobby) return;
+  if (e.code === 'Space'){ input.boost = true; e.preventDefault(); }
+  if (e.code === 'ArrowLeft') input.key = -1;
+  if (e.code === 'ArrowRight') input.key = 1;
+  if (e.code === 'Enter' && me && !me.alive) spawn();
+});
+addEventListener('keyup', e => {
+  if (e.code === 'Space') input.boost = false;
+  if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') input.key = 0;
+});
+
+/* ---------- lobby ---------- */
+function spawn(){
+  me = mkSnake(myName, myC, false);
+  input.has = false; input.ang = me.ang;
+  cam.x = me.x; cam.y = me.y;
+  $('dead').hidden = true; $('lobby').hidden = true;
+  inLobby = false;
+  sendPresence();
+}
+const sw = $('swatches');
+COLORS.forEach((c, i) => {
+  const b = document.createElement('button');
+  b.type = 'button'; b.style.background = c[0];
+  b.setAttribute('aria-label', 'لون ' + (i + 1));
+  b.addEventListener('click', () => { myC = i; paintSw(); });
+  sw.appendChild(b);
+});
+function paintSw(){ [...sw.children].forEach((b, i) => b.setAttribute('aria-pressed', i === myC)); }
+try {
+  const saved = JSON.parse(localStorage.getItem('snake-arena-me') || 'null');
+  if (saved){ if (typeof saved.n === 'string') $('name').value = saved.n.slice(0, 14); if (saved.c >= 0 && saved.c < 16) myC = saved.c | 0; }
+} catch (e) {}
+paintSw();
+$('joinForm').addEventListener('submit', e => {
+  e.preventDefault();
+  myName = $('name').value.trim().slice(0, 14) || 'لاعب ' + (1 + Math.floor(Math.random() * 99));
+  try { localStorage.setItem('snake-arena-me', JSON.stringify({n: myName, c: myC})); } catch (err) {}
+  spawn();
+});
+$('again').addEventListener('click', spawn);
+
+/* ---------- invite by QR (only where the page has its own public address) ---------- */
+(() => {
+  let top = false;
+  try { top = window.top === window; } catch (e) {}
+  if (!top || !/^https?:$/.test(location.protocol) || typeof qrcode !== 'function') return;
+  const url = location.origin + location.pathname;
+  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  const n = qr.getModuleCount();
+  let d = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) d += 'M' + x + ' ' + y + 'h1v1h-1z';
+  const svg = () => {
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '-1 -1 ' + (n + 2) + ' ' + (n + 2));
+    s.setAttribute('shape-rendering', 'crispEdges');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', '#000');
+    s.appendChild(p);
+    return s;
+  };
+  $('qrSmall').appendChild(svg()); $('qrLarge').appendChild(svg());
+  $('joinUrl').textContent = $('joinUrl2').textContent = url.replace(/^https?:\/\//, '');
+  $('invite').hidden = false; $('qrBtn').hidden = false;
+  const open = () => { $('qrBig').hidden = false; };
+  $('qrSmall').addEventListener('click', open);
+  $('qrSmall').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); open(); } });
+  $('qrBtn').addEventListener('click', open);
+  $('qrClose').addEventListener('click', () => { $('qrBig').hidden = true; });
+})();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
